@@ -201,11 +201,7 @@ func MeasureValorant(ctx context.Context, servers []config.ValorantServer, gener
 		wg.Add(1)
 		go func(idx int, s config.ValorantServer) {
 			defer wg.Done()
-			port := s.TCPPort
-			if port <= 0 {
-				port = 443
-			}
-			stats := PingSeries(ctx, s.Host, defaultPingCount, port)
+			stats := PingSeries(ctx, s.Host, defaultPingCount, s.TCPPort)
 			results[idx] = ValorantResult{
 				ID:     s.ID,
 				Name:   s.Name,

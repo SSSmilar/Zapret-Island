@@ -10,6 +10,7 @@ import type {
   ThemeInfo,
   TweaksStatus,
   ValorantSnapshot,
+  ValorantStressSnapshot,
   WindowLayout,
 } from '../types/api'
 
@@ -32,6 +33,9 @@ interface WailsAppBindings {
   CheckCurrent(): Promise<Report>
   TestStrategy(fileName: string): Promise<Report>
   MeasureValorant(): Promise<ValorantSnapshot>
+  StartValorantStress(durationSec: number): Promise<void>
+  StopValorantStress(): Promise<void>
+  GetValorantStressStatus(): Promise<ValorantStressSnapshot>
   StartBenchmark(): Promise<void>
   StopBenchmark(): Promise<void>
   GetBenchmarkProgress(): Promise<BenchProgress>
@@ -102,11 +106,9 @@ export const DEFAULT_CONFIG: AppConfig = {
     { id: 'spotify_playlist_cdn', name: 'Spotify Playlist CDN', urls: ['https://mosaic.scdn.co', 'https://image-cdn-fa.spotifycdn.com'] },
   ],
   valorant_servers: [
-    { id: 'stockholm', name: 'Valorant Stockholm', region: 'SE', host: 'dynamodb.eu-north-1.amazonaws.com', tcp_port: 443 },
-    { id: 'frankfurt', name: 'Valorant Frankfurt', region: 'DE', host: 'dynamodb.eu-central-1.amazonaws.com', tcp_port: 443 },
-    { id: 'london', name: 'Valorant London', region: 'UK', host: 'dynamodb.eu-west-2.amazonaws.com', tcp_port: 443 },
-    { id: 'warsaw', name: 'Valorant Warsaw', region: 'PL', host: 'www.onet.pl', tcp_port: 443 },
-    { id: 'paris', name: 'Valorant Paris', region: 'FR', host: 'dynamodb.eu-west-3.amazonaws.com', tcp_port: 443 },
+    { id: 'stockholm', name: 'Stockholm', region: 'SE', host: '185.76.9.135', tcp_port: 0 },
+    { id: 'frankfurt', name: 'Frankfurt', region: 'DE', host: '185.102.219.93', tcp_port: 0 },
+    { id: 'warsaw', name: 'Warsaw', region: 'PL', host: '185.246.208.67', tcp_port: 0 },
   ],
   theme: {
     mode: 'wallpaper',
@@ -240,6 +242,27 @@ export const api = {
   async measureValorant(): Promise<ValorantSnapshot | null> {
     const fn = getApp()?.MeasureValorant
     return fn ? fn() : null
+  },
+  async startValorantStress(durationSec: number): Promise<void> {
+    const fn = getApp()?.StartValorantStress
+    if (fn) await fn(durationSec)
+  },
+  async stopValorantStress(): Promise<void> {
+    const fn = getApp()?.StopValorantStress
+    if (fn) await fn()
+  },
+  async getValorantStressStatus(): Promise<ValorantStressSnapshot> {
+    const fn = getApp()?.GetValorantStressStatus
+    return fn
+      ? fn()
+      : {
+          running: false,
+          elapsedSec: 0,
+          totalSec: 60,
+          strategyLabel: 'Zapret ВЫКЛ',
+          zapretActive: false,
+          servers: [],
+        }
   },
   async startBenchmark(): Promise<void> {
     const fn = getApp()?.StartBenchmark

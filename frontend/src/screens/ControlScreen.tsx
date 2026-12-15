@@ -83,7 +83,7 @@ export function ControlScreen({
   const spAnyOK = Boolean(spWeb?.ok || spCdnPartial)
 
   return (
-    <div className="h-full flex flex-col justify-between gap-1.5 pr-1">
+    <div className="h-full flex flex-col justify-between gap-1.5 pr-1 overflow-y-auto glass-scroll">
       {/* Main Hero Kill Switch Card */}
       <div className="glass-tile-accent px-3 py-2 flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">

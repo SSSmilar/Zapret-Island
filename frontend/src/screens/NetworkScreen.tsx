@@ -1,27 +1,67 @@
-import { ArrowDown, ArrowUp, Globe, Loader2, Radio, RefreshCw, Swords } from 'lucide-react'
+import {
+  Activity,
+  ArrowDown,
+  ArrowUp,
+  Globe,
+  Loader2,
+  Play,
+  Radio,
+  RefreshCw,
+  Square,
+  Swords,
+} from 'lucide-react'
 import { formatMbps, formatMs, httpsColorClass, pickDisplayRTT, rttColorClass } from '../lib/format'
-import type { PingStats, ServiceResult, TrafficSample, ValorantResult } from '../types/api'
+import type {
+  PingStats,
+  ServiceResult,
+  StressVerdictCode,
+  TrafficSample,
+  ValorantResult,
+  ValorantServer,
+  ValorantStressServer,
+  ValorantStressSnapshot,
+} from '../types/api'
 
 interface NetworkScreenProps {
   traffic: TrafficSample
   valorant: ValorantResult[]
+  configuredValorant: ValorantServer[]
   generalPing: PingStats | null
   services: ServiceResult[]
   customDomains: ServiceResult[]
   configuredDomains: string[]
   measuring: boolean
+  stressDuration: 60 | 90
+  stressSnapshot: ValorantStressSnapshot | null
+  liveStrategyLabel: string
+  liveZapretActive: boolean
   onMeasureValorant: () => void
+  onChangeStressDuration: (sec: 60 | 90) => void
+  onStartStress: () => void
+  onStopStress: () => void
 }
+
+const SPARKLINE_SLOTS = 60
+const SPARKLINE_W = 300
+const SPARKLINE_H = 22
 
 export function NetworkScreen({
   traffic,
   valorant,
+  configuredValorant,
   generalPing,
   services,
   customDomains,
   configuredDomains,
   measuring,
+  stressDuration,
+  stressSnapshot,
+  liveStrategyLabel,
+  liveZapretActive,
   onMeasureValorant,
+  onChangeStressDuration,
+  onStartStress,
+  onStopStress,
 }: NetworkScreenProps) {
   let bestID = ''
   let bestAvg = Number.POSITIVE_INFINITY
@@ -31,6 +71,45 @@ export function NetworkScreen({
       bestID = v.id
     }
   }
+
+  const stressRunning = Boolean(stressSnapshot?.running)
+  const hasStressData = Boolean(
+    stressSnapshot &&
+      (stressSnapshot.running || stressSnapshot.servers.some((srv) => srv.sent > 0)),
+  )
+
+  const displayTotalSec = hasStressData && stressSnapshot ? stressSnapshot.totalSec : stressDuration
+  const displayElapsedSec =
+    hasStressData && stressSnapshot ? Math.min(stressSnapshot.elapsedSec, displayTotalSec) : 0
+  const stressProgressPct =
+    displayTotalSec > 0 ? Math.min(100, Math.round((displayElapsedSec / displayTotalSec) * 100)) : 0
+
+  const badgeStrategyLabel =
+    hasStressData && stressSnapshot ? stressSnapshot.strategyLabel : liveStrategyLabel
+  const badgeZapretActive =
+    hasStressData && stressSnapshot ? stressSnapshot.zapretActive : liveZapretActive
+
+  const stressServers: ValorantStressServer[] =
+    stressSnapshot?.servers && stressSnapshot.servers.length > 0
+      ? stressSnapshot.servers
+      : configuredValorant.map((srv) => ({
+          id: srv.id,
+          name: srv.name,
+          region: srv.region,
+          host: srv.host,
+          sent: 0,
+          lost: 0,
+          lossPct: 0,
+          currentMs: 0,
+          minMs: 0,
+          avgMs: 0,
+          maxMs: 0,
+          jitterMs: 0,
+          spikes: 0,
+          history: [],
+          verdict: '',
+          verdictCode: '',
+        }))
 
   return (
     <div className="h-full flex flex-col gap-2.5 pr-1 min-h-0">
@@ -63,12 +142,12 @@ export function NetworkScreen({
         </div>
       </div>
 
-      {/* Scrollable Body: Valorant 5 EU Servers + All Services + Stability & Custom Domains */}
+      {/* Scrollable Body: Valorant 3 EU Servers + Stress Test + Services + Stability & Custom Domains */}
       <div
         data-scrollable="true"
         className="no-drag flex-1 min-h-0 overflow-y-auto glass-scroll space-y-2.5 pr-0.5"
       >
-        {/* Valorant EU (5 Servers) */}
+        {/* Valorant EU (3 Servers + Stress Test) */}
         <div className="glass-tile p-3">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-1.5">
@@ -80,7 +159,7 @@ export function NetworkScreen({
 
             <button
               type="button"
-              disabled={measuring}
+              disabled={measuring || stressRunning}
               onClick={onMeasureValorant}
               className="h-6 px-2 rounded-lg bg-white/10 border border-white/10 text-[10.5px] text-white/85 flex items-center gap-1 hover:bg-white/15 transition-colors disabled:opacity-45"
             >
@@ -103,7 +182,7 @@ export function NetworkScreen({
           <div className="divide-y divide-white/[0.05]">
             {valorant.length === 0 ? (
               <div className="py-3 text-center text-[11px] text-white/45">
-                Нажмите «Перезамерить» для ICMP-теста 5 серверов
+                Нажмите «Перезамерить» для ICMP-теста 3 серверов
               </div>
             ) : (
               valorant.map((srv) => {
@@ -113,7 +192,7 @@ export function NetworkScreen({
                   <div
                     key={srv.id}
                     className="py-1.5 grid grid-cols-[1.4fr_0.7fr_0.75fr_0.55fr] items-center text-[11px] tabular-nums"
-                    title={`${srv.host} (${srv.stats.ip || 'DNS'})`}
+                    title={`${srv.host} (${srv.stats.ip || 'ICMP'})`}
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span
@@ -160,6 +239,176 @@ export function NetworkScreen({
                 )
               })
             )}
+          </div>
+
+          {/* Valorant Long-Duration ICMP Stress Test (60s / 90s) */}
+          <div className="mt-3 pt-2.5 border-t border-white/[0.07] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Activity className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span className="text-[11px] font-semibold text-white/90">Стресс-тест</span>
+                <span className="text-[9.5px] text-white/40 tabular-nums">250 мс · ICMP</span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center p-0.5 rounded-lg bg-white/[0.05] border border-white/[0.08]">
+                  {([60, 90] as const).map((sec) => {
+                    const selected =
+                      (stressRunning ? displayTotalSec : stressDuration) === sec
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        disabled={stressRunning}
+                        onClick={() => onChangeStressDuration(sec)}
+                        className={`h-5 px-2 rounded-[6px] text-[10px] font-medium tabular-nums transition-colors disabled:opacity-60 ${
+                          selected
+                            ? 'bg-white/15 text-white'
+                            : 'text-white/50 hover:text-white/85'
+                        }`}
+                      >
+                        {sec}с
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {stressRunning ? (
+                  <button
+                    type="button"
+                    onClick={onStopStress}
+                    className="h-6 px-2.5 rounded-lg bg-rose-500/25 border border-rose-400/40 text-rose-200 text-[10.5px] font-medium flex items-center gap-1 hover:bg-rose-500/35 transition-colors"
+                  >
+                    <Square className="w-2.5 h-2.5 fill-current" />
+                    <span>Стоп</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={measuring}
+                    onClick={onStartStress}
+                    className="h-6 px-2.5 rounded-lg text-[10.5px] font-medium text-white flex items-center gap-1 border transition-all hover:brightness-110 disabled:opacity-45"
+                    style={{
+                      background: 'rgba(var(--accent-rgb), 0.25)',
+                      borderColor: 'rgba(var(--accent-rgb), 0.45)',
+                    }}
+                  >
+                    <Play className="w-2.5 h-2.5 fill-current" />
+                    <span>Старт</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Active Strategy Badge + Time Progress Bar */}
+            <div className="rounded-[10px] bg-white/[0.03] border border-white/[0.06] px-2.5 py-1.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <span
+                  className={`px-1.5 py-0.5 rounded-md border font-medium truncate max-w-[205px] ${
+                    badgeZapretActive
+                      ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+                      : 'bg-white/[0.06] border-white/10 text-white/65'
+                  }`}
+                  title={badgeStrategyLabel}
+                >
+                  {badgeStrategyLabel}
+                </span>
+                <span className="tabular-nums text-white/80 font-semibold shrink-0">
+                  {displayElapsedSec} / {displayTotalSec} с
+                </span>
+              </div>
+              <div className="w-full h-1 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${stressProgressPct}%`,
+                    backgroundColor: 'rgb(var(--accent-rgb))',
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* 3 Server Stress Telemetry Cards with 60-Packet Sparkline */}
+            <div className="space-y-1.5">
+              {stressServers.map((srv) => {
+                const received = Math.max(0, srv.sent - srv.lost)
+                const city = srv.name.replace(/^Valorant\s+/i, '')
+                const hasSamples = srv.sent > 0
+                return (
+                  <div
+                    key={srv.id}
+                    className="rounded-[10px] bg-white/[0.03] border border-white/[0.06] px-2.5 py-1.5 space-y-1"
+                    title={`${city} (${srv.host}) — мин ${Math.round(srv.minMs)} мс / ср ${Math.round(srv.avgMs)} мс / макс ${Math.round(srv.maxMs)} мс / джиттер ${srv.jitterMs.toFixed(1)} мс`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[11px] font-medium text-white/90 truncate">
+                          {city}
+                        </span>
+                        <span className="text-[9px] px-1 rounded bg-white/10 text-white/50 shrink-0">
+                          {srv.region}
+                        </span>
+                        {hasSamples && srv.currentMs > 0 && (
+                          <span className="text-[9.5px] text-white/45 tabular-nums">
+                            {Math.round(srv.currentMs)} мс
+                          </span>
+                        )}
+                      </div>
+
+                      <StressVerdictBadge
+                        running={stressRunning}
+                        sent={srv.sent}
+                        verdict={srv.verdict}
+                        verdictCode={srv.verdictCode}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5 text-[10px] tabular-nums">
+                      <div className="flex items-center justify-between bg-white/[0.025] rounded px-1.5 py-0.5">
+                        <span className="text-white/40">Avg/Max</span>
+                        <span className={rttColorClass(srv.avgMs, received > 0)}>
+                          {received > 0
+                            ? `${Math.round(srv.avgMs)} / ${Math.round(srv.maxMs)}`
+                            : '— / —'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between bg-white/[0.025] rounded px-1.5 py-0.5">
+                        <span className="text-white/40">Loss</span>
+                        <span
+                          className={
+                            !hasSamples
+                              ? 'text-white/50'
+                              : srv.lossPct >= 1.0
+                                ? 'text-rose-300 font-semibold'
+                                : srv.lossPct > 0
+                                  ? 'text-amber-300 font-semibold'
+                                  : 'text-emerald-300'
+                          }
+                        >
+                          {hasSamples ? `${srv.lossPct.toFixed(1)}%` : '0.0%'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between bg-white/[0.025] rounded px-1.5 py-0.5">
+                        <span className="text-white/40">Spikes</span>
+                        <span
+                          className={
+                            !hasSamples
+                              ? 'text-white/50'
+                              : srv.spikes > 2
+                                ? 'text-amber-300 font-semibold'
+                                : 'text-emerald-300/90'
+                          }
+                        >
+                          {srv.spikes}
+                        </span>
+                      </div>
+                    </div>
+
+                    <StressSparkline history={srv.history} avgMs={srv.avgMs} />
+                  </div>
+                )
+              })}
+            </div>
           </div>
         </div>
 
@@ -285,6 +534,175 @@ export function NetworkScreen({
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+function StressVerdictBadge({
+  running,
+  sent,
+  verdict,
+  verdictCode,
+}: {
+  running: boolean
+  sent: number
+  verdict: string
+  verdictCode: StressVerdictCode
+}) {
+  if (running) {
+    return (
+      <span className="px-1.5 py-0.5 rounded-md text-[9.5px] font-medium tabular-nums bg-white/[0.06] border border-white/10 text-white/65">
+        {sent} пкт
+      </span>
+    )
+  }
+
+  if (sent === 0 || !verdictCode) {
+    return (
+      <span className="px-1.5 py-0.5 rounded-md text-[9.5px] font-medium tabular-nums bg-white/[0.04] border border-white/[0.06] text-white/35">
+        —
+      </span>
+    )
+  }
+
+  const cls =
+    verdictCode === 'clean'
+      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35'
+      : verdictCode === 'spikes'
+        ? 'bg-amber-500/20 text-amber-300 border-amber-400/35'
+        : 'bg-rose-500/20 text-rose-300 border-rose-400/35'
+
+  return (
+    <span className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold border ${cls}`}>
+      {verdict}
+    </span>
+  )
+}
+
+function StressSparkline({ history, avgMs }: { history: number[]; avgMs: number }) {
+  const samples = history.slice(-SPARKLINE_SLOTS)
+  const valid = samples.filter((v) => v >= 0)
+
+  let minVal = valid.length > 0 ? Math.min(...valid) : 0
+  let maxVal = valid.length > 0 ? Math.max(...valid) : 100
+  if (maxVal - minVal < 25) {
+    const center = valid.length > 0 ? (avgMs > 0 ? avgMs : (minVal + maxVal) / 2) : 50
+    minVal = Math.max(0, center - 12.5)
+    maxVal = minVal + 25
+  } else {
+    minVal = Math.max(0, minVal - 4)
+    maxVal = maxVal + 4
+  }
+
+  const padX = 3
+  const padY = 3
+  const plotW = SPARKLINE_W - padX * 2
+  const plotH = SPARKLINE_H - padY * 2
+  const denom = Math.max(1, SPARKLINE_SLOTS - 1)
+  const range = Math.max(1, maxVal - minVal)
+
+  const xAt = (idx: number) => padX + (idx / denom) * plotW
+  const yAt = (ms: number) => padY + (1 - Math.min(1, Math.max(0, (ms - minVal) / range))) * plotH
+
+  // Build continuous polyline segments broken at lost packets (-1).
+  const segments: string[] = []
+  let currentPts: string[] = []
+  const lossXs: number[] = []
+  const spikePts: { x: number; y: number }[] = []
+
+  for (let i = 0; i < samples.length; i++) {
+    const val = samples[i]
+    const x = xAt(i)
+    if (val < 0) {
+      if (currentPts.length > 0) {
+        segments.push(currentPts.join(' '))
+        currentPts = []
+      }
+      lossXs.push(x)
+      continue
+    }
+
+    const y = yAt(val)
+    currentPts.push(`${x.toFixed(1)},${y.toFixed(1)}`)
+    if ((avgMs > 0 && val > avgMs + 20) || val > 120) {
+      spikePts.push({ x, y })
+    }
+  }
+  if (currentPts.length > 0) {
+    segments.push(currentPts.join(' '))
+  }
+
+  return (
+    <div className="w-full h-[22px] rounded-md bg-black/25 border border-white/[0.04] overflow-hidden">
+      <svg
+        viewBox={`0 0 ${SPARKLINE_W} ${SPARKLINE_H}`}
+        preserveAspectRatio="none"
+        className="w-full h-full block"
+      >
+        <line
+          x1={padX}
+          y1={SPARKLINE_H / 2}
+          x2={SPARKLINE_W - padX}
+          y2={SPARKLINE_H / 2}
+          stroke="rgba(255,255,255,0.06)"
+          strokeWidth="1"
+          strokeDasharray="2 3"
+        />
+
+        {segments.map((pts, idx) =>
+          pts.includes(' ') ? (
+            <polyline
+              key={idx}
+              fill="none"
+              stroke="rgb(var(--accent-rgb))"
+              strokeOpacity="0.88"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={pts}
+            />
+          ) : (
+            (() => {
+              const [cx, cy] = pts.split(',')
+              return (
+                <circle
+                  key={idx}
+                  cx={cx}
+                  cy={cy}
+                  r="1.2"
+                  fill="rgb(var(--accent-rgb))"
+                  fillOpacity="0.88"
+                />
+              )
+            })()
+          ),
+        )}
+
+        {lossXs.map((x, idx) => (
+          <line
+            key={`loss-${idx}`}
+            x1={x}
+            y1={2}
+            x2={x}
+            y2={SPARKLINE_H - 2}
+            stroke="#FB7185"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        ))}
+
+        {spikePts.map((pt, idx) => (
+          <circle
+            key={`spike-${idx}`}
+            cx={pt.x}
+            cy={pt.y}
+            r="2.1"
+            fill="#FBBF24"
+            stroke="rgba(14, 16, 22, 0.85)"
+            strokeWidth="0.6"
+          />
+        ))}
+      </svg>
     </div>
   )
 }

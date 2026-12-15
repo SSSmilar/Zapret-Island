@@ -160,6 +160,36 @@ export interface ValorantSnapshot {
   general: PingStats
 }
 
+export type StressVerdictCode = '' | 'clean' | 'spikes' | 'loss'
+
+export interface ValorantStressServer {
+  id: string
+  name: string
+  region: string
+  host: string
+  sent: number
+  lost: number
+  lossPct: number
+  currentMs: number
+  minMs: number
+  avgMs: number
+  maxMs: number
+  jitterMs: number
+  spikes: number
+  history: number[]
+  verdict: string
+  verdictCode: StressVerdictCode
+}
+
+export interface ValorantStressSnapshot {
+  running: boolean
+  elapsedSec: number
+  totalSec: number
+  strategyLabel: string
+  zapretActive: boolean
+  servers: ValorantStressServer[]
+}
+
 export interface TrafficSample {
   up_mbps: number
   down_mbps: number

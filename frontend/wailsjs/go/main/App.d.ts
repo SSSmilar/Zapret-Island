@@ -29,6 +29,8 @@ export function GetTheme():Promise<theme.Info>;
 
 export function GetTweaksStatus():Promise<runner.TweaksStatus>;
 
+export function GetValorantStressStatus():Promise<netcheck.StressSnapshot>;
+
 export function GetWinDivertStatus():Promise<runner.WinDivertStatus>;
 
 export function GetWindowLayout():Promise<desktopwatch.WindowLayout>;
@@ -61,9 +63,13 @@ export function StartBenchmark():Promise<void>;
 
 export function StartStrategy(arg1:string):Promise<void>;
 
+export function StartValorantStress(arg1:number):Promise<void>;
+
 export function StopBenchmark():Promise<void>;
 
 export function StopStrategy():Promise<void>;
+
+export function StopValorantStress():Promise<void>;
 
 export function TestStrategy(arg1:string):Promise<netcheck.Report>;
 

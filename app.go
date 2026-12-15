@@ -36,6 +36,7 @@ type App struct {
 	checker   *netcheck.Checker
 	results   *netcheck.ResultsStore
 	bench     *netcheck.Benchmark
+	stress    *netcheck.StressTester
 	traffic   *netcheck.TrafficMonitor
 	themeRes        *theme.Resolver
 	autostartLaunch bool
@@ -91,6 +92,31 @@ func (a *App) startup(ctx context.Context) {
 
 	a.checker = &netcheck.Checker{Cfg: a.cfgStore.Get}
 	a.traffic = netcheck.NewTrafficMonitor()
+	a.stress = &netcheck.StressTester{
+		Cfg: a.cfgStore.Get,
+		StrategyInfo: func() (string, bool) {
+			if a.runner == nil {
+				return "Zapret ВЫКЛ", false
+			}
+			st := a.runner.GetStatus()
+			if !st.Running {
+				return "Zapret ВЫКЛ", false
+			}
+			label := strings.TrimSpace(st.StrategyName)
+			if label == "" {
+				label = strings.TrimSuffix(st.FileName, filepath.Ext(st.FileName))
+			}
+			if label == "" {
+				label = "Zapret ВКЛ"
+			}
+			return label, true
+		},
+		OnTick: func(snap netcheck.StressSnapshot) {
+			if a.ctx != nil && (a.isVisible.Load() || !snap.Running) {
+				runtime.EventsEmit(a.ctx, "valorant:stress_tick", snap)
+			}
+		},
+	}
 	a.themeRes = theme.NewResolver()
 	a.setLastTheme(a.themeRes.Resolve(cfg.Theme))
 
@@ -237,6 +263,9 @@ func (a *App) beforeClose(ctx context.Context) bool {
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	if a.stress != nil {
+		a.stress.Stop()
+	}
 	if a.bench != nil {
 		a.bench.Cancel()
 	}
@@ -596,6 +625,38 @@ func (a *App) MeasureValorant() ValorantSnapshot {
 		Valorant: val,
 		General:  gen,
 	}
+}
+
+// StartValorantStress starts a 60s or 90s native ICMP stress test across the 3 Valorant servers.
+func (a *App) StartValorantStress(durationSec int) error {
+	if a.stress == nil {
+		return fmt.Errorf("stress tester not initialized")
+	}
+	if durationSec >= 75 {
+		durationSec = 90
+	} else {
+		durationSec = 60
+	}
+	baseCtx := a.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	return a.stress.Start(baseCtx, durationSec)
+}
+
+// StopValorantStress cancels any running Valorant stress test.
+func (a *App) StopValorantStress() {
+	if a.stress != nil {
+		a.stress.Stop()
+	}
+}
+
+// GetValorantStressStatus returns the latest Valorant stress test snapshot.
+func (a *App) GetValorantStressStatus() netcheck.StressSnapshot {
+	if a.stress == nil {
+		return netcheck.StressSnapshot{}
+	}
+	return a.stress.Status()
 }
 
 // StartBenchmark starts an automated sequential benchmark over all discovered .bat strategies.

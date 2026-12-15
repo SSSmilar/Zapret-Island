@@ -89,6 +89,33 @@ func AppDir() string {
 	return "."
 }
 
+// DefaultValorantServers returns the 3 ICMP-friendly European Valorant game server IPs.
+func DefaultValorantServers() []ValorantServer {
+	return []ValorantServer{
+		{
+			ID:      "stockholm",
+			Name:    "Stockholm",
+			Region:  "SE",
+			Host:    "185.76.9.135",
+			TCPPort: 0,
+		},
+		{
+			ID:      "frankfurt",
+			Name:    "Frankfurt",
+			Region:  "DE",
+			Host:    "185.102.219.93",
+			TCPPort: 0,
+		},
+		{
+			ID:      "warsaw",
+			Name:    "Warsaw",
+			Region:  "PL",
+			Host:    "185.246.208.67",
+			TCPPort: 0,
+		},
+	}
+}
+
 // DefaultConfig returns sensible portable defaults for Zapret Island.
 func DefaultConfig(baseDir string) Config {
 	if baseDir == "" {
@@ -195,48 +222,7 @@ func DefaultConfig(baseDir string) Config {
 				URLs: []string{"https://mosaic.scdn.co", "https://image-cdn-fa.spotifycdn.com"},
 			},
 		},
-		ValorantServers: []ValorantServer{
-			{
-				ID:      "stockholm",
-				Name:    "Valorant Stockholm",
-				Region:  "SE",
-				Host:    "dynamodb.eu-north-1.amazonaws.com",
-				TCPPort: 443,
-				Note:    "Можно заменить host на IP сервера Riot Direct вашего региона",
-			},
-			{
-				ID:      "frankfurt",
-				Name:    "Valorant Frankfurt",
-				Region:  "DE",
-				Host:    "dynamodb.eu-central-1.amazonaws.com",
-				TCPPort: 443,
-				Note:    "Можно заменить host на IP сервера Riot Direct вашего региона",
-			},
-			{
-				ID:      "london",
-				Name:    "Valorant London",
-				Region:  "UK",
-				Host:    "dynamodb.eu-west-2.amazonaws.com",
-				TCPPort: 443,
-				Note:    "Можно заменить host на IP сервера Riot Direct вашего региона",
-			},
-			{
-				ID:      "warsaw",
-				Name:    "Valorant Warsaw",
-				Region:  "PL",
-				Host:    "www.onet.pl",
-				TCPPort: 443,
-				Note:    "Можно заменить host на IP сервера Riot Direct (Warsaw)",
-			},
-			{
-				ID:      "paris",
-				Name:    "Valorant Paris",
-				Region:  "FR",
-				Host:    "dynamodb.eu-west-3.amazonaws.com",
-				TCPPort: 443,
-				Note:    "Можно заменить host на IP сервера Riot Direct (Paris)",
-			},
-		},
+		ValorantServers: DefaultValorantServers(),
 		Theme: ThemeConfig{
 			Mode:            "wallpaper",
 			AccentHex:       "#38BDF8",
@@ -304,7 +290,10 @@ func (s *Store) Load() (Config, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return cloneConfig(defaults), err
 	}
-	normalizeConfig(&cfg, defaults)
+	migrated := normalizeConfig(&cfg, defaults)
+	if migrated {
+		_ = s.writeLocked(cfg)
+	}
 	s.cfg = cfg
 	return cloneConfig(cfg), nil
 }
@@ -371,7 +360,8 @@ func (s *Store) writeLocked(cfg Config) error {
 	return nil
 }
 
-func normalizeConfig(cfg *Config, defaults Config) {
+func normalizeConfig(cfg *Config, defaults Config) bool {
+	migrated := false
 	if strings.TrimSpace(cfg.ZapretDir) == "" {
 		cfg.ZapretDir = defaults.ZapretDir
 	} else if !filepath.IsAbs(cfg.ZapretDir) && filepath.IsAbs(defaults.ZapretDir) {
@@ -386,22 +376,13 @@ func normalizeConfig(cfg *Config, defaults Config) {
 		cfg.AutostartMode = AutostartOff
 	}
 	cfg.AutoStart = cfg.AutostartMode != AutostartOff
-	if len(cfg.ValorantServers) == 0 {
-		cfg.ValorantServers = append([]ValorantServer(nil), defaults.ValorantServers...)
+	if needsValorantMigration(cfg.ValorantServers) {
+		cfg.ValorantServers = DefaultValorantServers()
+		migrated = true
 	} else {
-		hasID := make(map[string]bool, len(cfg.ValorantServers))
 		for i := range cfg.ValorantServers {
-			hasID[cfg.ValorantServers[i].ID] = true
-			if cfg.ValorantServers[i].TCPPort <= 0 {
-				cfg.ValorantServers[i].TCPPort = 443
-			}
-		}
-		// Upgrade legacy 3-server default configs to include Warsaw & Paris.
-		if len(cfg.ValorantServers) == 3 && hasID["stockholm"] && hasID["frankfurt"] && hasID["london"] {
-			for _, srv := range defaults.ValorantServers {
-				if !hasID[srv.ID] {
-					cfg.ValorantServers = append(cfg.ValorantServers, srv)
-				}
+			if cfg.ValorantServers[i].TCPPort < 0 {
+				cfg.ValorantServers[i].TCPPort = 0
 			}
 		}
 	}
@@ -440,6 +421,38 @@ func normalizeConfig(cfg *Config, defaults Config) {
 	if cfg.Theme.AnimSpeed < 0 || cfg.Theme.AnimSpeed > 2 {
 		cfg.Theme.AnimSpeed = defaults.Theme.AnimSpeed
 	}
+	return migrated
+}
+
+func needsValorantMigration(servers []ValorantServer) bool {
+	if len(servers) == 0 {
+		return true
+	}
+	for _, s := range servers {
+		id := strings.ToLower(strings.TrimSpace(s.ID))
+		name := strings.ToLower(strings.TrimSpace(s.Name))
+		region := strings.ToLower(strings.TrimSpace(s.Region))
+		host := strings.ToLower(strings.TrimSpace(s.Host))
+		note := strings.ToLower(strings.TrimSpace(s.Note))
+
+		if strings.Contains(id, "london") || strings.Contains(name, "london") ||
+			strings.Contains(id, "paris") || strings.Contains(name, "paris") ||
+			region == "uk" || region == "gb" || region == "fr" {
+			return true
+		}
+		if strings.Contains(host, "amazonaws.com") || strings.Contains(host, "onet.pl") {
+			return true
+		}
+		if strings.HasPrefix(host, "162.249.") ||
+			strings.HasPrefix(host, "185.40.") ||
+			strings.HasPrefix(host, "192.207.") {
+			return true
+		}
+		if strings.Contains(note, "riot direct") {
+			return true
+		}
+	}
+	return false
 }
 
 func ensureDefaultProbes(dst *[]ServiceProbe, defaults []ServiceProbe, ids []string) {

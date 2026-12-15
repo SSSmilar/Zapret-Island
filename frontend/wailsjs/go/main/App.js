@@ -46,6 +46,10 @@ export function GetTweaksStatus() {
   return window['go']['main']['App']['GetTweaksStatus']();
 }
 
+export function GetValorantStressStatus() {
+  return window['go']['main']['App']['GetValorantStressStatus']();
+}
+
 export function GetWinDivertStatus() {
   return window['go']['main']['App']['GetWinDivertStatus']();
 }
@@ -110,12 +114,20 @@ export function StartStrategy(arg1) {
   return window['go']['main']['App']['StartStrategy'](arg1);
 }
 
+export function StartValorantStress(arg1) {
+  return window['go']['main']['App']['StartValorantStress'](arg1);
+}
+
 export function StopBenchmark() {
   return window['go']['main']['App']['StopBenchmark']();
 }
 
 export function StopStrategy() {
   return window['go']['main']['App']['StopStrategy']();
+}
+
+export function StopValorantStress() {
+  return window['go']['main']['App']['StopValorantStress']();
 }
 
 export function TestStrategy(arg1) {

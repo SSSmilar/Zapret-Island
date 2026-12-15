@@ -32,8 +32,24 @@ import type {
   TrafficSample,
   TweaksStatus,
   ValorantResult,
+  ValorantServer,
+  ValorantStressSnapshot,
   WindowLayout,
 } from './types/api'
+
+function filterConfiguredValorant(
+  list: ValorantResult[] | undefined,
+  configured: ValorantServer[],
+): ValorantResult[] {
+  if (!list?.length || !configured.length) return []
+  return list.filter((item) =>
+    configured.some(
+      (srv) =>
+        srv.id.toLowerCase() === item.id.toLowerCase() &&
+        srv.host.toLowerCase() === item.host.toLowerCase(),
+    ),
+  )
+}
 
 const SCREENS: ScreenDef[] = [
   { id: 'control', label: 'Главная' },
@@ -82,6 +98,8 @@ export function App() {
   const [togglingTweak, setTogglingTweak] = useState<'spotify' | 'gamefilter' | null>(null)
   const [checking, setChecking] = useState(false)
   const [measuring, setMeasuring] = useState(false)
+  const [stressDuration, setStressDuration] = useState<60 | 90>(60)
+  const [stressSnapshot, setStressSnapshot] = useState<ValorantStressSnapshot | null>(null)
   const [testingFile, setTestingFile] = useState<string | null>(null)
   const [autostartBusy, setAutostartBusy] = useState(false)
   const [autostartError, setAutostartError] = useState<string | null>(null)
@@ -96,19 +114,21 @@ export function App() {
   useEffect(() => {
     let active = true
     ;(async () => {
-      const [vis, initExp, cfg, strats, st, res, bp, th, tw, wpUrl, winLayout] = await Promise.all([
-        api.isWidgetVisible(),
-        api.isInitialExpanded(),
-        api.getConfig(),
-        api.getStrategies(),
-        api.getRunnerStatus(),
-        api.getResults(),
-        api.getBenchmarkProgress(),
-        api.getTheme(),
-        api.getTweaksStatus(),
-        api.getBlurredWallpaper(),
-        api.getWindowLayout(),
-      ])
+      const [vis, initExp, cfg, strats, st, res, bp, th, tw, wpUrl, winLayout, stressSt] =
+        await Promise.all([
+          api.isWidgetVisible(),
+          api.isInitialExpanded(),
+          api.getConfig(),
+          api.getStrategies(),
+          api.getRunnerStatus(),
+          api.getResults(),
+          api.getBenchmarkProgress(),
+          api.getTheme(),
+          api.getTweaksStatus(),
+          api.getBlurredWallpaper(),
+          api.getWindowLayout(),
+          api.getValorantStressStatus(),
+        ])
       if (!active) return
       setIsVisible(vis)
       setExpanded(initExp)
@@ -120,6 +140,7 @@ export function App() {
       setBenchProgress(bp)
       setThemeInfo(th)
       setTweaks(tw)
+      if (stressSt) setStressSnapshot(stressSt)
       if (wpUrl) setWallpaperUrl(wpUrl)
       if (winLayout) setWindowLayout(winLayout)
       applyCssTheme(th.accent_rgb, cfg.theme.glass_opacity, cfg.theme.glass_tint)
@@ -129,7 +150,8 @@ export function App() {
       const saved = activeFile ? res.strategies?.[activeFile]?.report : undefined
       if (saved) {
         setLatestReport(saved)
-        if (saved.valorant?.length) setValorant(saved.valorant)
+        const matchingVal = filterConfiguredValorant(saved.valorant, cfg.valorant_servers)
+        if (matchingVal.length) setValorant(matchingVal)
         if (saved.general?.host) setGeneralPing(saved.general)
       }
     })()
@@ -168,12 +190,16 @@ export function App() {
           const key = status.file_name || prev?.strategy
           if (key && res.strategies?.[key]?.report) {
             const rep = res.strategies[key].report
-            if (rep.valorant?.length) setValorant(rep.valorant)
+            const matchingVal = filterConfiguredValorant(rep.valorant, config.valorant_servers)
+            if (matchingVal.length) setValorant(matchingVal)
             if (rep.general?.host) setGeneralPing(rep.general)
             return rep
           }
           return prev
         })
+      }),
+      onWailsEvent<ValorantStressSnapshot>('valorant:stress_tick', (snap) => {
+        if (snap) setStressSnapshot(snap)
       }),
       onWailsEvent<ThemeInfo>('theme:updated', (info) => {
         if (!info) return
@@ -195,7 +221,7 @@ export function App() {
         unsub()
       }
     }
-  }, [status.file_name])
+  }, [config.valorant_servers, status.file_name])
 
   // Clear ALL frontend timers & freeze animations immediately when hidden
   useEffect(() => {
@@ -214,6 +240,9 @@ export function App() {
     api.getRunnerStatus().then((st) => {
       setStatus(st)
       setUptimeSec(st.uptime_sec || 0)
+    })
+    void api.getValorantStressStatus().then((stressSt) => {
+      if (stressSt) setStressSnapshot(stressSt)
     })
   }, [isVisible])
 
@@ -260,20 +289,12 @@ export function App() {
     }
   }, [expanded, isVisible])
 
-  const handleWheel = useCallback(
+  const handleNavWheel = useCallback(
     (e: React.WheelEvent<HTMLDivElement>) => {
+      e.preventDefault()
+      e.stopPropagation()
       if (!expanded || !isVisible) return
-      if (Math.abs(e.deltaY) < 12) return
-
-      const target = e.target as HTMLElement | null
-      const scrollBox = target?.closest('[data-scrollable="true"]') as HTMLElement | null
-      if (scrollBox && scrollBox.scrollHeight > scrollBox.clientHeight + 2) {
-        const atTop = scrollBox.scrollTop <= 1
-        const atBottom = scrollBox.scrollTop + scrollBox.clientHeight >= scrollBox.scrollHeight - 2
-        if ((e.deltaY < 0 && !atTop) || (e.deltaY > 0 && !atBottom)) {
-          return
-        }
-      }
+      if (Math.abs(e.deltaY) < 4) return
 
       if (wheelLockRef.current !== null) return
       wheelLockRef.current = window.setTimeout(() => {
@@ -513,7 +534,6 @@ export function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={cardTransition}
-              onWheel={handleWheel}
               className="glass-surface relative w-full h-full m-0 rounded-[28px] p-4 flex flex-col overflow-hidden"
             >
               <GlassBackdrop
@@ -552,7 +572,7 @@ export function App() {
               </div>
 
               {/* Body: Active Screen + Right Vertical Dots */}
-              <div className="relative z-10 flex-1 min-h-0 flex items-stretch gap-2">
+              <div className="relative z-10 flex-1 min-h-0 flex items-stretch gap-1">
                 <div className="flex-1 min-w-0 min-h-0 relative overflow-hidden">
                   <AnimatePresence mode="wait" custom={direction} initial={false}>
                     <motion.div
@@ -619,12 +639,20 @@ export function App() {
                         <NetworkScreen
                           traffic={traffic}
                           valorant={valorant}
+                          configuredValorant={config.valorant_servers}
                           generalPing={generalPing}
                           services={latestReport?.services || []}
                           customDomains={latestReport?.custom || []}
                           configuredDomains={config.custom_domains}
                           measuring={measuring}
+                          stressDuration={stressDuration}
+                          stressSnapshot={stressSnapshot}
+                          liveStrategyLabel={status.running ? activeLabel : 'Zapret ВЫКЛ'}
+                          liveZapretActive={status.running}
                           onMeasureValorant={handleMeasureValorant}
+                          onChangeStressDuration={setStressDuration}
+                          onStartStress={() => void api.startValorantStress(stressDuration)}
+                          onStopStress={() => void api.stopValorantStress()}
                         />
                       )}
                       {activeScreen === 3 && (
@@ -657,6 +685,7 @@ export function App() {
                   activeIndex={activeScreen}
                   animScale={animScale}
                   onSelect={switchScreen}
+                  onWheel={handleNavWheel}
                 />
               </div>
             </motion.div>
