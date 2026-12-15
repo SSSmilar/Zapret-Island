@@ -1,0 +1,16 @@
+# Dependencies & build outputs
+node_modules/
+frontend/dist/
+build/bin/
+*.exe
+*.syso
+
+# Runtime portable configs & logs
+config.json
+results.json
+*.log
+
+# OS & IDE metadata
+.DS_Store
+.idea/
+.vscode/

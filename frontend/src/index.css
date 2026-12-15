@@ -1,0 +1,106 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --accent-rgb: 56, 189, 248;
+  --glass-opacity: 0.72;
+  --glass-tint: 0.14;
+}
+
+html,
+body,
+#root {
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: #0e1016;
+  overflow: hidden;
+  color: #f4f4f5;
+  font-family: 'Segoe UI Variable', 'Segoe UI', Inter, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.drag-region {
+  --wails-draggable: drag;
+}
+
+.no-drag {
+  --wails-draggable: no-drag;
+}
+
+.glass-surface {
+  position: relative;
+  background: transparent;
+}
+
+.glass-tile {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+}
+
+.glass-tile-accent {
+  background: linear-gradient(
+    135deg,
+    rgba(var(--accent-rgb), 0.16) 0%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+}
+
+.accent-glow {
+  box-shadow: 0 0 24px rgba(var(--accent-rgb), 0.28);
+}
+
+/* Hide scrollbars cleanly across all scrollable panels */
+* {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar,
+.glass-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Custom dark glass range sliders */
+input[type='range'].glass-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.12);
+  outline: none;
+}
+
+input[type='range'].glass-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 9999px;
+  background: rgb(var(--accent-rgb));
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.55);
+  cursor: pointer;
+}
+
+/* Zero-interference: freeze all CSS animations and transitions when widget is hidden */
+.paused-animations,
+.paused-animations * {
+  animation-play-state: paused !important;
+  transition-duration: 0s !important;
+}
