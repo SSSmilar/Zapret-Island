@@ -41,7 +41,9 @@ function filterConfiguredValorant(
   list: ValorantResult[] | undefined,
   configured: ValorantServer[],
 ): ValorantResult[] {
-  if (!list?.length || !configured.length) return []
+  if (!Array.isArray(list) || !list.length || !Array.isArray(configured) || !configured.length) {
+    return []
+  }
   return list.filter((item) =>
     configured.some(
       (srv) =>
@@ -133,7 +135,7 @@ export function App() {
       setIsVisible(vis)
       setExpanded(initExp)
       setConfig(cfg)
-      setStrategies(strats)
+      setStrategies(Array.isArray(strats) ? strats : [])
       setStatus(st)
       setUptimeSec(st.uptime_sec || 0)
       setResults(res)

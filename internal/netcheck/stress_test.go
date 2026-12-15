@@ -2,13 +2,27 @@ package netcheck
 
 import (
 	"context"
+	"encoding/json"
 	"math"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"zapret-island/internal/config"
 )
+
+func TestStressTester_InitialStatusSerializesEmptyArray(t *testing.T) {
+	tester := &StressTester{}
+	raw, err := json.Marshal(tester.Status())
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	s := string(raw)
+	if !strings.Contains(s, `"servers":[]`) || strings.Contains(s, `"servers":null`) {
+		t.Fatalf("expected non-null empty servers array in JSON, got %s", s)
+	}
+}
 
 func TestComputeStressVerdict(t *testing.T) {
 	cases := []struct {

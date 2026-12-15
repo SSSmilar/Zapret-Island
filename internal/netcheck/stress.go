@@ -553,6 +553,8 @@ func cloneStressSnapshot(in StressSnapshot) StressSnapshot {
 			}
 			out.Servers[i] = cp
 		}
+	} else {
+		out.Servers = []StressServerMetrics{}
 	}
 	return out
 }

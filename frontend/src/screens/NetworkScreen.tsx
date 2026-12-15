@@ -63,9 +63,16 @@ export function NetworkScreen({
   onStartStress,
   onStopStress,
 }: NetworkScreenProps) {
+  const safeValorant = Array.isArray(valorant) ? valorant : []
+  const safeConfiguredValorant = Array.isArray(configuredValorant) ? configuredValorant : []
+  const safeServices = Array.isArray(services) ? services : []
+  const safeCustomDomains = Array.isArray(customDomains) ? customDomains : []
+  const safeConfiguredDomains = Array.isArray(configuredDomains) ? configuredDomains : []
+  const rawStressServers = Array.isArray(stressSnapshot?.servers) ? stressSnapshot.servers : []
+
   let bestID = ''
   let bestAvg = Number.POSITIVE_INFINITY
-  for (const v of valorant) {
+  for (const v of safeValorant) {
     if (v.stats.received > 0 && v.stats.avg_ms < bestAvg) {
       bestAvg = v.stats.avg_ms
       bestID = v.id
@@ -75,7 +82,7 @@ export function NetworkScreen({
   const stressRunning = Boolean(stressSnapshot?.running)
   const hasStressData = Boolean(
     stressSnapshot &&
-      (stressSnapshot.running || stressSnapshot.servers.some((srv) => srv.sent > 0)),
+      (stressSnapshot.running || rawStressServers.some((srv) => srv.sent > 0)),
   )
 
   const displayTotalSec = hasStressData && stressSnapshot ? stressSnapshot.totalSec : stressDuration
@@ -85,14 +92,14 @@ export function NetworkScreen({
     displayTotalSec > 0 ? Math.min(100, Math.round((displayElapsedSec / displayTotalSec) * 100)) : 0
 
   const badgeStrategyLabel =
-    hasStressData && stressSnapshot ? stressSnapshot.strategyLabel : liveStrategyLabel
+    hasStressData && stressSnapshot?.strategyLabel ? stressSnapshot.strategyLabel : liveStrategyLabel
   const badgeZapretActive =
     hasStressData && stressSnapshot ? stressSnapshot.zapretActive : liveZapretActive
 
   const stressServers: ValorantStressServer[] =
-    stressSnapshot?.servers && stressSnapshot.servers.length > 0
-      ? stressSnapshot.servers
-      : configuredValorant.map((srv) => ({
+    rawStressServers.length > 0
+      ? rawStressServers
+      : safeConfiguredValorant.map((srv) => ({
           id: srv.id,
           name: srv.name,
           region: srv.region,
@@ -180,12 +187,12 @@ export function NetworkScreen({
           </div>
 
           <div className="divide-y divide-white/[0.05]">
-            {valorant.length === 0 ? (
+            {safeValorant.length === 0 ? (
               <div className="py-3 text-center text-[11px] text-white/45">
                 Нажмите «Перезамерить» для ICMP-теста 3 серверов
               </div>
             ) : (
-              valorant.map((srv) => {
+              safeValorant.map((srv) => {
                 const isBest = srv.id === bestID
                 const ok = srv.stats.received > 0
                 return (
@@ -422,13 +429,13 @@ export function NetworkScreen({
             <span className="text-[9.5px] text-white/40 tabular-nums">≤100 / ≤150 мс</span>
           </div>
 
-          {services.length === 0 ? (
+          {safeServices.length === 0 ? (
             <div className="py-2 text-center text-[11px] text-white/45">
               Запустите проверку на главном экране
             </div>
           ) : (
             <div className="divide-y divide-white/[0.05]">
-              {services.map((svc) => {
+              {safeServices.map((svc) => {
                 const rtt = pickDisplayRTT(svc.rtt_ms, svc.latency_ms)
                 return (
                   <div
@@ -499,8 +506,8 @@ export function NetworkScreen({
           </div>
 
           <div className="space-y-1 pt-1 border-t border-white/[0.06]">
-            {customDomains.length > 0
-              ? customDomains.map((d) => {
+            {safeCustomDomains.length > 0
+              ? safeCustomDomains.map((d) => {
                   const rtt = pickDisplayRTT(d.rtt_ms, d.latency_ms)
                   return (
                     <div
@@ -522,7 +529,7 @@ export function NetworkScreen({
                     </div>
                   )
                 })
-              : configuredDomains.map((raw) => (
+              : safeConfiguredDomains.map((raw) => (
                   <div
                     key={raw}
                     className="flex items-center justify-between text-[11px] py-1 px-2 rounded-lg bg-white/[0.03]"
@@ -580,7 +587,8 @@ function StressVerdictBadge({
 }
 
 function StressSparkline({ history, avgMs }: { history: number[]; avgMs: number }) {
-  const samples = history.slice(-SPARKLINE_SLOTS)
+  const safeHistory = Array.isArray(history) ? history : []
+  const samples = safeHistory.slice(-SPARKLINE_SLOTS)
   const valid = samples.filter((v) => v >= 0)
 
   let minVal = valid.length > 0 ? Math.min(...valid) : 0
